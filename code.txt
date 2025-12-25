@@ -1,0 +1,216 @@
+import streamlit as st
+import pandas as pd
+import mysql.connector as sqltor
+from mysql.connector import Error
+
+st.set_page_config(page_title="Railway Management System", layout="wide", initial_sidebar_state="expanded")
+
+st.markdown("""
+    <style>
+    .stButton>button { border-radius: 8px; padding: 8px 12px; }
+    .stTextInput>div>div>input { height:40px; }
+    </style>
+""", unsafe_allow_html=True)
+
+@st.cache_resource
+def get_connection():
+    return sqltor.connect(host="localhost", user="root", passwd="dk3006", database="Railways")
+
+def fetch_trains_df():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT TName, TNo, StartLocation, EndLocation, Classes FROM TrainDetails")
+    rows = cur.fetchall()
+    cur.close()
+    return pd.DataFrame(rows, columns=["TName", "TNo", "StartLocation", "EndLocation", "Classes"])
+
+def fetch_employees_df():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT EName, EID, Role, Salary FROM EmployeeDetails")
+    rows = cur.fetchall()
+    cur.close()
+    return pd.DataFrame(rows, columns=["EName", "EID", "Role", "Salary"])
+
+def fetch_passengers_df():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT PID, PName, Age, Gender, TrainNo, Class FROM PassengerDetails")
+    rows = cur.fetchall()
+    cur.close()
+    return pd.DataFrame(rows, columns=["PID", "PName", "Age", "Gender", "TrainNo", "Class"])
+
+st.sidebar.title("🚆 Railway Admin")
+page = st.sidebar.radio("Go to", ["Home", "Trains", "Employees", "Passengers", "About"])
+
+if page == "Home":
+    st.title("🚆 Railway Management System")
+    st.write("Manage Trains, Employees and Passengers from a clean interface.")
+
+    df_trains = fetch_trains_df()
+    df_emps = fetch_employees_df()
+    df_pass = fetch_passengers_df()
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Total Trains", len(df_trains))
+    c2.metric("Total Employees", len(df_emps))
+    c3.metric("Total Passengers", len(df_pass))
+
+    st.subheader("Sample Trains")
+    st.dataframe(df_trains.head(5), use_container_width=True)
+
+if page == "Trains":
+    st.header("🚆 Train Details")
+    df = fetch_trains_df()
+    tab_view, tab_add, tab_update, tab_delete = st.tabs(["View", "Add", "Update", "Delete"])
+
+    with tab_view:
+        st.subheader("All Trains")
+        st.dataframe(df, use_container_width=True)
+        q = st.text_input("Quick search (press Enter after typing)")
+        if q:
+            df2 = df[df.apply(lambda r: q.lower() in " ".join(map(str,r.values)).lower(), axis=1)]
+            st.dataframe(df2, use_container_width=True)
+
+    with tab_add:
+        st.subheader("Add Train")
+        with st.form("add_train", clear_on_submit=True):
+            tname = st.text_input("Train Name")
+            tno = st.number_input("Train Number", min_value=1, step=1)
+            start = st.text_input("Start Location")
+            end = st.text_input("End Location")
+            classes = st.text_input("Classes (comma separated)")
+            submit = st.form_submit_button("Add")
+            if submit:
+                try:
+                    conn = get_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO TrainDetails (TName, TNo, StartLocation, EndLocation, Classes) VALUES (%s,%s,%s,%s,%s)",
+                        (tname, int(tno), start, end, classes)
+                    )
+                    conn.commit()
+                    cur.close()
+                    st.success("✅ Train added.")
+                    st.rerun()
+                except Exception as e:
+                    st.error("Error: " + str(e))
+
+    with tab_update:
+        st.subheader("Update Train")
+        if df.empty:
+            st.info("No trains.")
+        else:
+            tno_list = df['TNo'].tolist()
+            chosen = st.selectbox("Choose Train No", tno_list)
+            row = df[df['TNo'] == chosen].iloc[0]
+            with st.form("update_form"):
+                new_name = st.text_input("Train Name", value=row['TName'])
+                new_start = st.text_input("Start Location", value=row['StartLocation'])
+                new_end = st.text_input("End Location", value=row['EndLocation'])
+                new_classes = st.text_input("Classes", value=row['Classes'])
+                do_update = st.form_submit_button("Update")
+                if do_update:
+                    try:
+                        conn = get_connection()
+                        cur = conn.cursor()
+                        cur.execute(
+                            "UPDATE TrainDetails SET TName=%s, StartLocation=%s, EndLocation=%s, Classes=%s WHERE TNo=%s",
+                            (new_name, new_start, new_end, new_classes, chosen)
+                        )
+                        conn.commit()
+                        cur.close()
+                        st.success("✏️ Updated.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error("Update failed: " + str(e))
+
+    with tab_delete:
+        st.subheader("Delete Train")
+        if df.empty:
+            st.info("No trains.")
+        else:
+            choice_del = st.selectbox("Train No to delete", df['TNo'].tolist(), key="del_train")
+            if st.button("Delete"):
+                try:
+                    conn = get_connection()
+                    cur = conn.cursor()
+                    cur.execute("DELETE FROM TrainDetails WHERE TNo = %s", (choice_del,))
+                    conn.commit()
+                    cur.close()
+                    st.success("🗑️ Deleted.")
+                    st.rerun()
+                except Exception as e:
+                    st.error("Delete failed: " + str(e))
+
+
+if page == "Employees":
+    st.header("👨‍💼 Employee Management")
+    df = fetch_employees_df()
+    tab_view, tab_add, tab_update, tab_delete = st.tabs(["View", "Add", "Update", "Delete"])
+
+    with tab_view:
+        st.subheader("All Employees")
+        st.dataframe(df, use_container_width=True)
+
+    with tab_add:
+        st.subheader("Add Employee")
+        with st.form("add_emp", clear_on_submit=True):
+            ename = st.text_input("Employee Name")
+            eid = st.number_input("Employee ID", min_value=1, step=1)
+            role = st.text_input("Role")
+            salary = st.number_input("Salary", min_value=0)
+            submit = st.form_submit_button("Add")
+            if submit:
+                try:
+                    conn = get_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO EmployeeDetails (EName, EID, Role, Salary) VALUES (%s,%s,%s,%s)",
+                        (ename, int(eid), role, float(salary))
+                    )
+                    conn.commit()
+                    cur.close()
+                    st.success("✅ Employee added.")
+                    st.rerun()
+                except Exception as e:
+                    st.error("Error: " + str(e))
+
+if page == "Passengers":
+    st.header("🎟️ Passenger Management")
+    df = fetch_passengers_df()
+    tab_view, tab_add, tab_update, tab_delete = st.tabs(["View", "Add", "Update", "Delete"])
+
+    with tab_view:
+        st.subheader("All Passengers")
+        st.dataframe(df, use_container_width=True)
+
+    with tab_add:
+        st.subheader("Add Passenger")
+        with st.form("add_pass", clear_on_submit=True):
+            pname = st.text_input("Passenger Name")
+            age = st.number_input("Age", min_value=0, step=1)
+            gender = st.selectbox("Gender", ["Male", "Female", "Other"])
+            train_no = st.number_input("Train No", min_value=1, step=1)
+            cls = st.text_input("Class (e.g., Sleeper, AC)")
+            submit = st.form_submit_button("Add")
+            if submit:
+                try:
+                    conn = get_connection()
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO PassengerDetails (PName, Age, Gender, TrainNo, Class) VALUES (%s,%s,%s,%s,%s)",
+                        (pname, int(age), gender, int(train_no), cls)
+                    )
+                    conn.commit()
+                    cur.close()
+                    st.success("✅ Passenger added.")
+                    st.rerun()
+                except Exception as e:
+                    st.error("Error: " + str(e))
+
+
+if page == "About":
+    st.header("About")
+    st.write("🚆 Railway Management System built with Streamlit + MySQL")
+    st.write("Developed as a mini web app to manage trains, employees, and passengers.")
